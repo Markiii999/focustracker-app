@@ -27,7 +27,7 @@
   --warn-soft: #FBEADB;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   /* one color per habit; white text sits on these */
-  --c-move: #C2531B; --c-skin: #B5346A; --c-sleep: #4F52B8; --c-oral: #127A88; --c-tongue: #2F7D41; --c-maint: #7A6E61;
+  --c-move: #C2531B; --c-skin: #B5346A; --c-sleep: #4F52B8; --c-oral: #127A88; --c-tongue: #2F7D41; --c-maint: #7A6E61; --c-dumb: #7B4BB0; --c-screen: #8F5A0A;
   --c-ink: #FFFFFF;
   --empty: #E4EBE8;
 }
@@ -43,7 +43,7 @@
     --accent-soft: #19322B;
     --warn: #F0A260;
     --warn-soft: #3A2B1C;
-    --c-move: #FF9A5C; --c-skin: #F27AA6; --c-sleep: #9A9DF5; --c-oral: #4CCAD8; --c-tongue: #6CCB80; --c-maint: #BFB4A4;
+    --c-move: #FF9A5C; --c-skin: #F27AA6; --c-sleep: #9A9DF5; --c-oral: #4CCAD8; --c-tongue: #6CCB80; --c-maint: #BFB4A4; --c-dumb: #C39BF0; --c-screen: #F0B35C;
     --c-ink: #10130F;
     --empty: #24312D;
   }
@@ -189,6 +189,18 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
 .prog .ct { color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
 .prog .ct.ready { color: var(--c); font-weight: 700; }
 .kind { border-radius: 14px; padding: 12px 14px; background: var(--accent-soft); font-size: 0.875rem; }
+/* ---- maintenance rows, details, warnings ---- */
+.mrow { display: flex; flex-direction: column; gap: 8px; padding: 12px 0 0; border-top: 1px solid var(--line); }
+.mrow:first-child { border-top: 0; padding-top: 0; }
+.mhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mhead .nm { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.mhead .nm i { width: 10px; height: 10px; border-radius: 3px; background: var(--c); flex: none; }
+.mct { font-size: 0.75rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.mct.ok { color: var(--c); }
+.detbtn { font: inherit; font-size: 0.875rem; color: var(--muted); background: none; border: 0; padding: 4px 0; text-align: left; cursor: pointer; min-height: 36px; }
+.det { display: flex; flex-direction: column; gap: 10px; padding-left: 10px; border-left: 2px solid var(--line); }
+.warnline { background: var(--warn-soft); color: var(--warn); border-radius: 12px; padding: 10px 12px; font-size: 0.875rem; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.prog .act { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 </head>
@@ -217,7 +229,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
   var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
   var DAYS = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
   var DAYS_SHORT = ['M','T','W','T','F','S','S'];
-  var DEFAULTS = { bed: '22:00', wake: '06:00', tongueT: 7, waterT: 2 };
+  var DEFAULTS = { bed: '22:00', wake: '06:00', tongueT: 7, waterT: 2, screenT: null };
 
   /* Two copies of the data are kept under two keys, so a write that is cut short
      (a dead battery, for example) can never wipe both. The keys are unchanged from
@@ -235,6 +247,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
   var statusKind = 'loading';
   var lastSaved = 0;
   var storageOk = true;
+  var openDet = {};
 
   /* ---------- dates and numbers ---------- */
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
@@ -301,6 +314,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     var o = {};
     for (var k in DEFAULTS) { o[k] = (state.settings && state.settings[k] != null && state.settings[k] !== '') ? state.settings[k] : DEFAULTS[k]; }
     o.tongueT = Number(o.tongueT); o.waterT = Number(o.waterT);
+    o.screenT = (o.screenT == null || o.screenT === '') ? null : Number(o.screenT);
     return o;
   }
 
@@ -416,17 +430,36 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
      carry an optional count. Older entries with a count above 0 count as done. */
   var FIT = [
     ['fitPush', 'Push-ups'], ['fitSquat', 'Squats'], ['fitStrength', 'Strength session'],
-    ['fitCardio', 'Cardio'], ['fitSport', 'Sport'], ['fitStretch', 'Stretching']
+    ['fitCardio', 'Cardio'], ['fitSport', 'Sport'], ['fitStretch', 'Stretching'], ['dumbbell', 'Dumbbells']
   ];
   function pushDid(d) { return !!d && (!!d.fitPush || (num(d.pushN) || 0) > 0 || d.push === true); }
   function squatDid(d) { return !!d && (!!d.fitSquat || (num(d.squatN) || 0) > 0 || d.squat === true); }
   function fitOn(d, k) { return k === 'fitPush' ? pushDid(d) : k === 'fitSquat' ? squatDid(d) : !!(d && d[k]); }
   function fitList(d) { return FIT.filter(function (f) { return fitOn(d, f[0]); }).map(function (f) { return f[1]; }); }
-  function fitDone(d) { return fitList(d).length > 0; }
-  function fitPartial() { return false; }
+  /* fitM is the one-tick "worked out" used once Fitness is in maintenance */
+  function fitDone(d) { return !!d && (!!d.fitM || fitList(d).length > 0); }
 
-  var AM_KEYS = ['amCleanser', 'amSerum', 'amMoist', 'amSun', 'amNoSun', 'amLip'];
-  var PM_KEYS = ['pmCleanser', 'pmAzelaic', 'pmMoist', 'pmLip'];
+  /* a dumbbell session also counts as a Fitness workout (it is in the FIT list) */
+  function dumbDone(d) { return !!(d && d.dumbbell); }
+
+  /* screen time: each morning, yesterday's total from the iPhone, in hours and minutes */
+  function screenMin(d) {
+    if (!d) return null;
+    var h = num(d.screenYh), m = num(d.screenYm);
+    if (h === null && m === null) return null;
+    return (h || 0) * 60 + (m || 0);
+  }
+  function screenDone(d) {
+    var v = screenMin(d);
+    if (v === null) return false;
+    var t = S().screenT;
+    return t === null ? true : v <= t * 60;
+  }
+
+  /* New routine (Dec 9): azelaic acid moved to the morning, foaming cleanser and
+     "didn't go outside" dropped. Older entries with those fields still count. */
+  var AM_KEYS = ['amCleanser', 'amAzelaic', 'amSerum', 'amMoist', 'amSun', 'amNoSun', 'amLip'];
+  var PM_KEYS = ['pmLipFirst', 'pmCleanser', 'pmAzelaic', 'pmMoist', 'pmLip'];
   function amNew(d) { return hasAny(d, AM_KEYS); }
   function pmNew(d) { return hasAny(d, PM_KEYS); }
   function amDone(d) {
@@ -439,8 +472,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     if (pmNew(d)) return !!(d.pmCleanser && d.pmMoist && d.pmLip);
     return !!d.skinPm;
   }
-  function skinDone(d) { return amDone(d) && pmDone(d); }
-  function skinPartial(d) { return !!d && !skinDone(d) && (amNew(d) || pmNew(d) || !!d.skinAm || !!d.skinPm); }
+  /* skinM is the one-tick "did my routine" used once Skin is in maintenance */
+  function skinDone(d) { return !!d && (!!d.skinM || (amDone(d) && pmDone(d))); }
 
   function sleepNew(d) { return !!d && (!!d.bedTime || !!d.wakeTime); }
   function sleepDone(d) {
@@ -451,10 +484,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     }
     return !!(d.sleepBed && d.sleepWake);
   }
-  function sleepPartial(d) { return !!d && !sleepDone(d) && (sleepNew(d) || !!d.sleepBed || !!d.sleepWake); }
 
   function oralDone(d) { return !!d && !!d.brushAm && !!d.brushPm; }
-  function oralPartial(d) { return !!d && !oralDone(d) && (!!d.brushAm || !!d.brushPm || !!d.scraper || !!d.flosser); }
 
   function tongueScore(d) { return d ? num(d.tongueScore) : null; }
   function tongueDone(d) {
@@ -463,7 +494,6 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     if (sc !== null) return sc >= S().tongueT;
     return !!d.tongue;
   }
-  function tonguePartial(d) { var sc = tongueScore(d); return !!d && !tongueDone(d) && sc !== null; }
 
   /* ---------- weekly numbers ---------- */
   function daysOf(ws) { return weekDates(ws).map(function (x) { return { date: x, d: state.days[x] }; }); }
@@ -473,15 +503,29 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     return out;
   }
 
-  var INDS = [
-    { id: 'move', title: 'Fitness', short: 'Fitness', target: 3, exam: 2, done: fitDone, partial: fitPartial,
+  /* Every habit the app knows. Which five are in focus, and which are in maintenance,
+     comes from the move log (lineupAt), so past weeks keep the habits they had. */
+  var ALL = [
+    { id: 'move', title: 'Fitness', short: 'Fitness', target: 3, exam: 2, done: fitDone,
       line: function () { return 'Any workout counts, on 3 days a week'; },
+      head: function () { return 'Tick anything you did today'; },
+      quick: ['fitM', 'Worked out today'], detLabel: 'What did you do? (optional)',
+      inner: function (d) {
+        var showPush = pushDid(d), showSquat = squatDid(d);
+        return '<div class="chips">' + FIT.map(function (f) { return chipBtn(f[0], f[1], fitOn(d, f[0])); }).join('') + '</div>'
+          + ((showPush || showSquat) ? '<div class="row2">'
+            + (showPush ? numField('pushN', 'Push-ups (optional count)', 'pushN', d.pushN, 'numeric', '1', 'days', selDate, '') : '')
+            + (showSquat ? numField('squatN', 'Squats (optional count)', 'squatN', d.squatN, 'numeric', '1', 'days', selDate, '') : '')
+            + '</div>' : '');
+      },
       stats: function (ws) {
         var out = [];
         var parts = FIT.map(function (f) {
           var n = daysOf(ws).filter(function (x) { return fitOn(x.d, f[0]); }).length;
           return n ? f[1] + ' ' + dayWord(n) : '';
         }).filter(Boolean);
+        var quickOnly = daysOf(ws).filter(function (x) { return x.d && x.d.fitM && !fitList(x.d).length; }).length;
+        if (quickOnly) parts.push('workout, no details ' + dayWord(quickOnly));
         if (parts.length) out.push(parts.join(', '));
         var p = vals(ws, function (d) { var n = num(d.pushN); return n ? n : null; });
         var q = vals(ws, function (d) { var n = num(d.squatN); return n ? n : null; });
@@ -489,18 +533,65 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
         if (q.length) out.push('Squats: average ' + round1(avg(q)) + ', best day ' + Math.max.apply(null, q));
         return out;
       } },
-    { id: 'skin', title: 'Skin routine', short: 'Skin', target: 6, exam: 5, done: skinDone, partial: skinPartial,
-      line: function () { return 'Morning and night, all required products, on 6 of 7 days'; },
+    { id: 'skin', title: 'Skin routine', short: 'Skin', target: 6, exam: 5, done: skinDone,
+      line: function () { return 'Morning and night, on 6 of 7 days'; },
+      head: function (d) { return skinDone(d) && d.skinM && !(amDone(d) && pmDone(d)) ? 'Routine done' : 'Morning ' + (amDone(d) ? 'done' : 'not done') + ', night ' + (pmDone(d) ? 'done' : 'not done'); },
+      quick: ['skinM', 'Did my routine, morning and night'], detLabel: 'Product details (optional, for the doctor)',
+      inner: function (d) {
+        var amLegacy = !amNew(d) && d.skinAm, pmLegacy = !pmNew(d) && d.skinPm;
+        return '<div class="sub">Morning</div><div class="chips">'
+          + chipBtn('amCleanser', 'Cleanser', d.amCleanser)
+          + chipBtn('amAzelaic', 'Azelaic acid', d.amAzelaic, true)
+          + chipBtn('amMoist', 'Moisturizer', d.amMoist)
+          + chipBtn('amSun', 'Sunscreen', d.amSun)
+          + chipBtn('amLip', 'Lip balm', d.amLip)
+          + (d.amSerum ? chipBtn('amSerum', 'Serum (old routine)', true, true) : '')
+          + (d.amNoSun ? chipBtn('amNoSun', "Didn't go outside (old)", true, true) : '') + '</div>'
+          + '<p class="note">Azelaic acid: every other morning until Dec 23, then daily if your skin tolerates it. Dashed buttons are optional for the day to count.</p>'
+          + (amLegacy ? '<p class="note">Morning: done earlier, products not recorded.</p>' : '')
+          + '<div class="sub">Night</div><div class="chips">'
+          + chipBtn('pmLipFirst', 'Lip balm first', d.pmLipFirst, true)
+          + choiceBtn('pmCleanser', 'bp', 'Benzoyl peroxide wash', d.pmCleanser)
+          + (d.pmCleanser === 'foam' ? choiceBtn('pmCleanser', 'foam', 'Foaming cleanser (old)', d.pmCleanser) : '')
+          + chipBtn('pmMoist', 'Moisturizer', d.pmMoist)
+          + chipBtn('pmLip', 'Lip balm', d.pmLip)
+          + (d.pmAzelaic ? chipBtn('pmAzelaic', 'Azelaic acid at night (old)', true, true) : '') + '</div>'
+          + (pmLegacy ? '<p class="note">Night: done earlier, products not recorded.</p>' : '');
+      },
       stats: function (ws) {
         var a = daysOf(ws).filter(function (x) { return amDone(x.d); }).length;
         var p = daysOf(ws).filter(function (x) { return pmDone(x.d); }).length;
-        var az = daysOf(ws).filter(function (x) { return x.d && x.d.pmAzelaic; }).length;
-        var out = ['Morning done ' + dayWord(a) + ', night done ' + dayWord(p)];
-        if (az) out.push('Azelaic acid used ' + az + (az === 1 ? ' night' : ' nights'));
+        var az = daysOf(ws).filter(function (x) { return x.d && (x.d.amAzelaic || x.d.pmAzelaic); }).length;
+        var q = daysOf(ws).filter(function (x) { return x.d && x.d.skinM; }).length;
+        var out = [];
+        if (a || p) out.push('All products ticked: morning ' + dayWord(a) + ', night ' + dayWord(p));
+        if (q) out.push('Quick tick "did my routine" ' + dayWord(q));
+        if (az) out.push('Azelaic acid used ' + dayWord(az));
         return out;
       } },
-    { id: 'sleep', title: 'Steady sleep', short: 'Sleep', target: 5, exam: 5, done: sleepDone, partial: sleepPartial,
+    { id: 'sleep', title: 'Steady sleep', short: 'Sleep', target: 5, exam: 5, done: sleepDone, unit: 'nights',
       line: function () { var s = S(); return 'In bed by ' + clock(toMin(s.bed)) + ' and up within 30 minutes of ' + clock(toMin(s.wake)) + ', on 5 of 7 nights'; },
+      head: function () { return this.line(); },
+      inner: function (d) {
+        var bd = bedDiff(d), wd = wakeDiff(d);
+        var sleepNote = '';
+        if (bd !== null) sleepNote += 'Bedtime ' + clock(bedMin(d.bedTime)) + ': ' + (bd > 0 ? dur(bd) + ' after target' : bd < 0 ? dur(bd) + ' before target' : 'on target') + '. ';
+        if (wd !== null) sleepNote += 'Wake-up ' + clock(toMin(d.wakeTime)) + ': ' + (wd === 0 ? 'on target' : dur(wd) + (wd > 0 ? ' after' : ' before') + ' target') + '.';
+        /* a bedtime between 6 am and 6 pm is almost always an am/pm slip */
+        var bm = toMin(d.bedTime), fix = '';
+        if (bm !== null && bm >= 360 && bm < 1080) {
+          var alt = (bm + 720) % 1440;
+          fix = '<div class="warnline"><span>Bedtime is saved as ' + esc(clock(bm)) + '. Did you mean ' + esc(clock(alt)) + '?</span>'
+            + '<button class="btn small" data-act="fixbed" data-v="' + pad(Math.floor(alt / 60)) + ':' + pad(alt % 60) + '">Change to ' + esc(clock(alt)) + '</button></div>';
+        }
+        var sleepLegacy = !sleepNew(d) && (d.sleepBed || d.sleepWake);
+        return '<div class="row2">'
+          + timeField('bedTime', 'Got into bed last night', 'bedTime', d.bedTime, selDate)
+          + timeField('wakeTime', 'Got up this morning', 'wakeTime', d.wakeTime, selDate) + '</div>'
+          + fix
+          + (sleepNote ? '<p class="stat">' + esc(sleepNote) + '</p>' : '')
+          + (sleepLegacy ? '<p class="note">Earlier entry: ' + (d.sleepBed && d.sleepWake ? 'on time' : 'partly on time') + ', times not recorded.</p>' : '');
+      },
       stats: function (ws) {
         var b = vals(ws, function (d) { return bedMin(d.bedTime); });
         var w = vals(ws, function (d) { return toMin(d.wakeTime); });
@@ -513,20 +604,131 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
         if (w.length) out.push('Average wake-up ' + clock(avg(w)));
         return out;
       } },
-    { id: 'oral', title: 'Oral care', short: 'Oral care', target: 6, exam: 5, done: oralDone, partial: oralPartial,
+    { id: 'oral', title: 'Oral care', short: 'Oral care', target: 6, exam: 5, done: oralDone,
       line: function () { return 'Morning and night brushing, on 6 of 7 days'; },
+      head: function () { return 'Morning and night brushing. Scraper and flosser are counted weekly.'; },
+      inner: function (d) {
+        return '<div class="chips">'
+          + chipBtn('brushAm', 'Morning brush', d.brushAm)
+          + chipBtn('brushPm', 'Night brush', d.brushPm)
+          + chipBtn('scraper', 'Tongue scraper', d.scraper, true)
+          + chipBtn('flosser', 'Water flosser', d.flosser, true) + '</div>';
+      },
       stats: function (ws) {
         var sc = daysOf(ws).filter(function (x) { return x.d && x.d.scraper; }).length;
         var fl = daysOf(ws).filter(function (x) { return x.d && x.d.flosser; }).length;
         return ['Tongue scraper ' + dayWord(sc) + ', water flosser ' + dayWord(fl)];
       } },
-    { id: 'tongue', title: 'Tongue posture', short: 'Tongue', target: 5, exam: 4, done: tongueDone, partial: tonguePartial,
+    { id: 'tongue', title: 'Tongue posture', short: 'Tongue', target: 5, exam: 4, done: tongueDone,
       line: function () { return 'Score ' + S().tongueT + ' or higher, on 5 of 7 days'; },
+      head: function () { return 'Score ' + S().tongueT + ' or higher is a success day'; },
+      inner: function (d) {
+        var sc = tongueScore(d);
+        var scoreBtns = '';
+        for (var i = 0; i <= 10; i++) {
+          scoreBtns += '<button class="score" aria-pressed="' + (sc === i) + '" data-act="score" data-v="' + i + '" aria-label="Score ' + i + '">' + i + '</button>';
+        }
+        return '<div class="scorerow">' + scoreBtns + '</div>'
+          + '<p class="note">0 means you did not do it. 10 means you kept it up all day.</p>'
+          + (sc === null && d.tongue ? '<p class="note">Earlier entry: done, no score recorded.</p>' : '');
+      },
       stats: function (ws) {
         var v = vals(ws, function (d) { return tongueScore(d); });
         return v.length ? ['Average score ' + round1(avg(v)) + ' out of 10'] : [];
+      } },
+    { id: 'dumb', title: 'Dumbbell sessions', short: 'Dumbbells', target: 3, exam: 3, done: dumbDone,
+      line: function () { return 'Three sessions a week'; },
+      head: function () { return 'Three a week. Each session also counts as a Fitness workout.'; },
+      inner: function (d) { return '<div class="chips">' + chipBtn('dumbbell', 'Dumbbell session done', d.dumbbell) + '</div>'; },
+      stats: function (ws) {
+        var n = daysOf(ws).filter(function (x) { return dumbDone(x.d); }).length;
+        return ['Sessions this week: ' + n];
+      } },
+    { id: 'screen', title: 'Screen time', short: 'Screen', target: 6, exam: 6, done: screenDone,
+      line: function () {
+        var t = S().screenT;
+        return t === null ? 'Enter yesterday\'s total on 6 of 7 days. No target yet.' : 'Yesterday at or under ' + dur(t * 60) + ', on 6 of 7 days';
+      },
+      head: function () { return this.line(); },
+      inner: function (d) {
+        var y = addDays(selDate, -1);
+        return '<div class="sub">Yesterday, ' + esc(weekdayName(y) + ' ' + fmtShort(y)) + '</div><div class="row2">'
+          + numField('screenYh', 'Hours', 'screenYh', d.screenYh, 'numeric', '1', 'days', selDate, '')
+          + numField('screenYm', 'Minutes', 'screenYm', d.screenYm, 'numeric', '1', 'days', selDate, '') + '</div>'
+          + '<p class="note">From Settings, Screen Time on your iPhone. The day counts once the number is in.</p>';
+      },
+      stats: function (ws) {
+        var v = vals(ws, function (d) { return screenMin(d); });
+        var out = [];
+        if (v.length) out.push('Average ' + dur(avg(v)) + ' a day, ' + dayWord(v.length) + ' entered');
+        if (S().screenT === null) out.push('No target yet. Pick one at the Sunday review from your average.');
+        return out;
       } }
   ];
+  var H = {};
+  ALL.forEach(function (h) { h.habit = true; H[h.id] = h; });
+
+  /* ---------- focus and maintenance lineup ---------- */
+  /* Starting five and the queue. Moves are saved in settings.moves as
+     { type: 'up' (to maintenance) or 'back' (to focus), id, ws (week it starts), warm, made }. */
+  var START_FOCUS = ['move', 'skin', 'sleep', 'oral', 'tongue'];
+  var START_QUEUE = ['screen', 'dumb'];
+  var FAR = '9999-12-31';
+  function moveLog() {
+    var m = state.settings && state.settings.moves;
+    if (!Array.isArray(m)) return [];
+    return m.slice().sort(function (a, b) { return a.ws < b.ws ? -1 : a.ws > b.ws ? 1 : (a.made || 0) - (b.made || 0); });
+  }
+  /* the focus habit that joined most recently; it gives up its place when a habit comes back */
+  function newestOf(focus, since) {
+    var best = focus[0];
+    focus.forEach(function (id) { if (since[id] >= since[best]) best = id; });
+    return best;
+  }
+  function lineupAt(ws) {
+    var focus = START_FOCUS.slice(), queue = START_QUEUE.slice(), maint = [], since = {}, warm = {};
+    focus.forEach(function (id) { since[id] = weekStart(START); });
+    moveLog().forEach(function (ev) {
+      if (ev.ws > ws || !H[ev.id]) return;
+      if (ev.type === 'up') {
+        var i = focus.indexOf(ev.id);
+        if (i < 0) return;
+        maint.push(ev.id); since[ev.id] = ev.ws;
+        var nx = queue.shift();
+        if (nx) { focus[i] = nx; since[nx] = ev.ws; warm[nx] = !!ev.warm; } else { focus.splice(i, 1); }
+      } else if (ev.type === 'back') {
+        var j = maint.indexOf(ev.id);
+        if (j < 0) return;
+        maint.splice(j, 1);
+        if (focus.length >= 5) {
+          var nw = newestOf(focus, since);
+          focus[focus.indexOf(nw)] = ev.id;
+          queue.unshift(nw);
+        } else { focus.push(ev.id); }
+        since[ev.id] = ev.ws; warm[ev.id] = !!ev.warm;
+      }
+    });
+    function objs(list) { return list.map(function (id) { return H[id]; }); }
+    return { focus: objs(focus), maint: objs(maint), queue: objs(queue), ids: focus, since: since, warm: warm };
+  }
+  /* first week that counts toward "reached": a habit that joined mid-week gets that week as a warm-up */
+  function countFrom(L, id) { var s = L.since[id] || weekStart(START); return L.warm[id] ? addDays(s, 7) : s; }
+  /* a move tapped on Sunday starts Monday; any other day it starts this week */
+  function effectiveWs() { var t = todayStr(); var w = weekStart(t); return parse(t).getDay() === 0 ? addDays(w, 7) : w; }
+  function addMove(type, id) {
+    var ws = effectiveWs();
+    var ev = { type: type, id: id, ws: ws, warm: ws < todayStr(), made: Date.now() };
+    var list = (Array.isArray(state.settings.moves) ? state.settings.moves : []).concat([ev]);
+    setSetting('moves', list);
+    render();
+  }
+  function lastMove() {
+    var m = state.settings && state.settings.moves;
+    if (!Array.isArray(m) || !m.length) return null;
+    var last = m[0];
+    m.forEach(function (ev) { if ((ev.made || 0) >= (last.made || 0)) last = ev; });
+    return last;
+  }
 
   var MAINT = [
     { id: 'water', title: 'Water', done: function (d) { var w = d ? num(d.waterL) : null; return w !== null && w >= S().waterT; },
@@ -585,7 +787,9 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
   /* simple line icons, one per habit */
   var SVG_OPEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
   var ICONS = {
-    move: '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>',
+    move: '<path d="M3 12h4l2-5 4 10 2-5h6"/>',
+    dumb: '<path d="M6 7v10M18 7v10M3 10v4M21 10v4M6 12h12"/>',
+    screen: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
     skin: '<path d="M12 3c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z"/>',
     sleep: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
     oral: '<path d="M7 4c-2 0-3 2-3 4 0 3 1 4 1.5 7S7 21 8.5 21s1.5-4 3.5-4 2 4 3.5 4 2.5-3 3-6S20 11 20 8c0-2-1-4-3-4-2 0-3 1-5 1S9 4 7 4z"/>',
@@ -616,35 +820,34 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
       + inner + (foot ? '<div class="progressline">' + foot + '</div>' : '') + '</section>';
   }
 
-  /* ring split into five pieces, one per habit, filled when done */
-  function heroHTML(d) {
-    var done = INDS.map(function (i) { return i.done(d); });
-    var n = done.filter(Boolean).length;
-    var r = 44, cx = 55, cy = 55, seg = 72, gap = 7, paths = '';
+  /* ring split into one piece per focus habit, filled when done */
+  function heroHTML(d, list) {
+    var done = list.map(function (i) { return i.done(d); });
+    var n = done.filter(Boolean).length, total = list.length;
+    var r = 44, cx = 55, cy = 55, seg = 360 / Math.max(total, 1), gap = 7, paths = '';
     function pt(a) { var rad = (a - 90) * Math.PI / 180; return (cx + r * Math.cos(rad)).toFixed(2) + ' ' + (cy + r * Math.sin(rad)).toFixed(2); }
-    INDS.forEach(function (ind, i) {
+    list.forEach(function (ind, i) {
       paths += '<path d="M' + pt(i * seg + gap / 2) + ' A' + r + ' ' + r + ' 0 0 1 ' + pt((i + 1) * seg - gap / 2) + '" fill="none" stroke-width="12" stroke-linecap="round" style="stroke:'
         + (done[i] ? colorOf(ind.id) : 'var(--empty)') + '"/>';
     });
-    var left = INDS.filter(function (i, k) { return !done[k]; }).map(function (i) { return i.title; });
-    var msg = n === 5 ? 'All five done. Great day.'
+    var left = list.filter(function (i, k) { return !done[k]; }).map(function (i) { return i.title; });
+    var msg = n === total ? 'All ' + (total === 5 ? 'five' : total) + ' done. Great day.'
       : n === 0 ? 'A fresh start. Every habit counts.'
       : left.length === 1 ? left[0] + ' is the one left.'
       : 'Left: ' + left.join(', ') + '.';
     var isToday = selDate === todayStr();
-    return '<section class="hero" aria-label="' + n + ' of 5 habits done">'
+    return '<section class="hero" aria-label="' + n + ' of ' + total + ' habits done">'
       + '<svg width="110" height="110" viewBox="0 0 110 110" aria-hidden="true">' + paths
-      + '<text x="55" y="62" text-anchor="middle" font-size="22" font-weight="700" style="fill:var(--ink)">' + n + '/5</text></svg>'
-      + '<div class="txt"><div class="big">' + n + ' of 5 done</div><p>' + esc(weekdayName(selDate) + ', ' + fmtShort(selDate) + (isToday ? ', today' : '')) + '</p><p>' + esc(msg) + '</p>'
-      + '<div class="legend">' + INDS.map(function (i) { return '<span style="--c:' + colorOf(i.id) + '"><i></i>' + esc(i.short) + '</span>'; }).join('') + '</div></div></section>';
+      + '<text x="55" y="62" text-anchor="middle" font-size="22" font-weight="700" style="fill:var(--ink)">' + n + '/' + total + '</text></svg>'
+      + '<div class="txt"><div class="big">' + n + ' of ' + total + ' done</div><p>' + esc(weekdayName(selDate) + ', ' + fmtShort(selDate) + (isToday ? ', today' : '')) + '</p><p>' + esc(msg) + '</p>'
+      + '<div class="legend">' + list.map(function (i) { return '<span style="--c:' + colorOf(i.id) + '"><i></i>' + esc(i.short) + '</span>'; }).join('') + '</div></div></section>';
   }
 
   /* ---------- views ---------- */
   function todayHTML() {
     var d = state.days[selDate] || {};
-    var s = S();
     var ws = weekStart(selDate);
-    var doneCount = INDS.filter(function (i) { return i.done(d); }).length;
+    var L = lineupAt(ws);
     var isToday = selDate === todayStr();
     var html = '';
     html += '<div class="daynav">'
@@ -653,82 +856,44 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
       + '<button class="iconbtn" data-act="day-next" aria-label="Next day">&#8594;</button>'
       + '</div>';
     if (!isToday) html += '<div class="summary"><span></span><button class="btn small" data-act="day-today">Back to today</button></div>';
-    html += heroHTML(d);
+    html += heroHTML(d, L.focus);
     if (ws === EXAM_WEEK) html += '<div class="summary"><span class="tag warn">Exam week: reduced targets</span></div>';
     if (selDate < START) html += '<p class="note">This is before the plan starts on ' + esc(fmtShort(START)) + '. Entries still save.</p>';
     html += '<div class="stack">';
 
-    /* 1. fitness */
-    var showPush = pushDid(d), showSquat = squatDid(d);
-    var moveInner = '<div class="chips">'
-      + FIT.map(function (f) { return chipBtn(f[0], f[1], fitOn(d, f[0])); }).join('') + '</div>'
-      + ((showPush || showSquat) ? '<div class="row2">'
-        + (showPush ? numField('pushN', 'Push-ups (optional count)', 'pushN', d.pushN, 'numeric', '1', 'days', selDate, '') : '')
-        + (showSquat ? numField('squatN', 'Squats (optional count)', 'squatN', d.squatN, 'numeric', '1', 'days', selDate, '') : '')
-        + '</div>' : '');
-    html += card('Fitness', 'Tick anything you did today', fitDone(d), moveInner + dayStrip(INDS[0], ws), '', 'move');
+    /* the focus habits, in ring order */
+    L.focus.forEach(function (h) {
+      var warmNote = countFrom(L, h.id) > ws ? '<p class="note">New this week: a warm-up week. It starts counting toward "reached" on ' + esc(fmtShort(countFrom(L, h.id))) + '.</p>' : '';
+      html += card(h.title, h.head(d), h.done(d), h.inner(d) + warmNote + dayStrip(h, ws, h.unit), '', h.id);
+    });
 
-    /* 2. skin */
-    var amLegacy = !amNew(d) && d.skinAm, pmLegacy = !pmNew(d) && d.skinPm;
-    var skinInner = '<div class="sub">Morning</div><div class="chips">'
-      + chipBtn('amCleanser', 'Cleanser', d.amCleanser)
-      + chipBtn('amSerum', 'Serum (optional)', d.amSerum, true)
-      + chipBtn('amMoist', 'Moisturizer', d.amMoist)
-      + chipBtn('amSun', 'Sunscreen', d.amSun)
-      + chipBtn('amNoSun', "Didn't go outside", d.amNoSun)
-      + chipBtn('amLip', 'Lip balm', d.amLip) + '</div>'
-      + (amLegacy ? '<p class="note">Morning: done earlier, products not recorded.</p>' : '')
-      + '<div class="sub">Night</div><div class="chips">'
-      + choiceBtn('pmCleanser', 'foam', 'Foaming cleanser', d.pmCleanser)
-      + choiceBtn('pmCleanser', 'bp', 'Benzoyl peroxide wash', d.pmCleanser)
-      + chipBtn('pmMoist', 'Moisturizer', d.pmMoist)
-      + chipBtn('pmAzelaic', 'Azelaic acid (optional)', d.pmAzelaic, true)
-      + chipBtn('pmLip', 'Lip balm', d.pmLip) + '</div>'
-      + (pmLegacy ? '<p class="note">Night: done earlier, products not recorded.</p>' : '');
-    html += card('Skin routine', 'Morning ' + (amDone(d) ? 'done' : 'not done') + ', night ' + (pmDone(d) ? 'done' : 'not done'), skinDone(d),
-      skinInner + dayStrip(INDS[1], ws), '', 'skin');
-
-    /* 3. sleep */
-    var bd = bedDiff(d), wd = wakeDiff(d);
-    var sleepNote = '';
-    if (bd !== null) sleepNote += 'Bedtime ' + clock(bedMin(d.bedTime)) + ': ' + (bd > 0 ? dur(bd) + ' after target' : bd < 0 ? dur(bd) + ' before target' : 'on target') + '. ';
-    if (wd !== null) sleepNote += 'Wake-up ' + clock(toMin(d.wakeTime)) + ': ' + (wd === 0 ? 'on target' : dur(wd) + (wd > 0 ? ' after' : ' before') + ' target') + '.';
-    var sleepLegacy = !sleepNew(d) && (d.sleepBed || d.sleepWake);
-    var sleepInner = '<div class="row2">'
-      + timeField('bedTime', 'Got into bed last night', 'bedTime', d.bedTime, selDate)
-      + timeField('wakeTime', 'Got up this morning', 'wakeTime', d.wakeTime, selDate) + '</div>'
-      + (sleepNote ? '<p class="stat">' + esc(sleepNote) + '</p>' : '')
-      + (sleepLegacy ? '<p class="note">Earlier entry: ' + (d.sleepBed && d.sleepWake ? 'on time' : 'partly on time') + ', times not recorded.</p>' : '');
-    html += card('Steady sleep', INDS[2].line(), sleepDone(d), sleepInner + dayStrip(INDS[2], ws, 'nights'), '', 'sleep');
-
-    /* 4. oral care */
-    var oralInner = '<div class="chips">'
-      + chipBtn('brushAm', 'Morning brush', d.brushAm)
-      + chipBtn('brushPm', 'Night brush', d.brushPm)
-      + chipBtn('scraper', 'Tongue scraper', d.scraper, true)
-      + chipBtn('flosser', 'Water flosser', d.flosser, true) + '</div>';
-    html += card('Oral care', 'Morning and night brushing. Scraper and flosser are counted weekly.', oralDone(d), oralInner + dayStrip(INDS[3], ws), '', 'oral');
-
-    /* 5. tongue posture */
-    var sc = tongueScore(d);
-    var scoreBtns = '';
-    for (var i = 0; i <= 10; i++) {
-      scoreBtns += '<button class="score" aria-pressed="' + (sc === i) + '" data-act="score" data-v="' + i + '" aria-label="Score ' + i + '">' + i + '</button>';
-    }
-    var tongueInner = '<div class="scorerow">' + scoreBtns + '</div>'
-      + '<p class="note">0 means you did not do it. 10 means you kept it up all day.</p>'
-      + (!tongueScore(d) && sc === null && d.tongue ? '<p class="note">Earlier entry: done, no score recorded.</p>' : '');
-    html += card('Tongue posture', 'Score ' + s.tongueT + ' or higher is a success day', tongueDone(d), tongueInner + dayStrip(INDS[4], ws), '', 'tongue');
-
-    /* maintenance */
-    var mInner = numField('waterL', 'Water today (liters)', 'waterL', d.waterL, 'decimal', '0.25', 'days', selDate, 'for example 2.5')
+    /* maintenance: graduated habits first, then water and supplements */
+    var mInner = '';
+    L.maint.forEach(function (h) {
+      var c = weekCount(h, ws), dn = h.done(d);
+      mInner += '<div class="mrow" style="--c:' + colorOf(h.id) + '"><div class="mhead"><span class="nm"><i></i>' + esc(h.title) + '</span>'
+        + '<span class="mct' + (dn ? ' ok' : '') + '">' + (dn ? 'Done &#10003;' : 'Not yet') + '</span></div>'
+        + '<p class="note">' + esc(h.line()) + '. This week ' + c + ' of ' + h.target + '.</p>';
+      if (h.quick) {
+        var open = !!openDet[h.id];
+        mInner += '<div class="chips">' + chipBtn(h.quick[0], h.quick[1], d[h.quick[0]]) + '</div>'
+          + '<button class="detbtn" data-act="det" data-k="' + h.id + '" aria-expanded="' + open + '">' + (open ? '&#9662; ' : '&#9656; ') + esc(h.detLabel) + '</button>'
+          + (open ? '<div class="det">' + h.inner(d) + '</div>' : '');
+      } else {
+        mInner += h.inner(d);
+      }
+      mInner += '</div>';
+    });
+    mInner += '<div class="mrow" style="--c:' + colorOf('maint') + '"><div class="mhead"><span class="nm"><i></i>Water and supplements</span></div>'
+      + numField('waterL', 'Water today (liters)', 'waterL', d.waterL, 'decimal', '0.25', 'days', selDate, 'for example 2.5')
       + '<div class="chips">'
       + chipBtn('creatine', 'Creatine', d.creatine)
       + chipBtn('vitD', 'Vitamin D', d.vitD)
       + chipBtn('fishOil', 'Fish oil', d.fishOil)
-      + chipBtn('magnesium', 'Magnesium', d.magnesium) + '</div>';
-    var mDone = MAINT.filter(function (m) { return m.done(d); }).length;
-    html += card('Maintenance', 'Already habits. Keep them going: ' + mDone + ' of 5 today.', mDone === 5, mInner, '', 'maint');
+      + chipBtn('magnesium', 'Magnesium', d.magnesium) + '</div></div>';
+    var mList = L.maint.concat(MAINT);
+    var mDone = mList.filter(function (m) { return m.done(d); }).length;
+    html += card('Maintenance', 'Already habits. Keep them going: ' + mDone + ' of ' + mList.length + ' today.', mDone === mList.length, mInner, '', 'maint');
 
     html += '</div>';
     html += '<section class="card" style="margin-top:12px"><label class="field" for="note">Note for the day (optional)'
@@ -768,12 +933,16 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
       });
       return g + '</div>';
     }
+    var L = lineupAt(ws);
+    var curWs = weekStart(today);
+    var Lnow = lineupAt(curWs), F = lineupAt(FAR);
+    function keyOf(i) { return i.habit ? i.id : 'maint'; }
     html += '<section class="card" style="margin-top:12px"><h2>Last 2 weeks</h2><p class="note">' + esc(fmtShort(prevWs)) + ' to ' + esc(fmtShort(addDays(ws, 6))) + '. One square per day, filled when done.</p>'
-      + gridRows(INDS, function (i) { return i.id; }, function (i, d) { return i.done(d); }) + '</section>';
+      + gridRows(L.focus, keyOf, function (i, d) { return i.done(d); }) + '</section>';
 
     /* this week, habit by habit */
     html += '<section class="card" style="margin-top:12px"><h2>This week</h2>';
-    INDS.forEach(function (ind) {
+    L.focus.forEach(function (ind) {
       var st = weekStatus(ind, ws);
       var c = weekCount(ind, ws), t = targetFor(ind, ws);
       html += '<div class="hrow" style="--c:' + colorOf(ind.id) + '"><span class="nm"><i></i>' + esc(ind.title) + ' <span class="note">' + c + ' of ' + t + '</span></span>'
@@ -783,28 +952,57 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     });
     html += '</section>';
 
-    /* toward "reached": the last 5 weeks; the current week shows once it is met */
+    /* toward "reached": the last 5 weeks since the habit joined; the current week shows once it is met */
     var cw = completedWeeks();
-    var curWs = weekStart(today);
     html += '<section class="card" style="margin-top:12px"><h2>Toward "reached"</h2>'
-      + '<p class="note">A habit is reached when its target is met in 4 of the last 5 weeks. Filled = met. A missed week is shaded, never a reset.</p>';
-    INDS.forEach(function (ind) {
-      var list = cw.map(function (w) { return weekStatus(ind, w) === 'met' ? 'on' : 'miss'; });
-      if (curWs >= weekStart(START)) list.push(weekStatus(ind, curWs) === 'met' ? 'on' : '');
+      + '<p class="note">A habit is reached when its target is met in 4 of the last 5 weeks. Filled = met. A missed week is shaded, never a reset. At the Sunday review, move a reached habit to maintenance; the next one in the queue takes its place.</p>';
+    Lnow.focus.forEach(function (ind) {
+      var cf = countFrom(Lnow, ind.id);
+      var list = cw.filter(function (w) { return w >= cf; }).map(function (w) { return weekStatus(ind, w) === 'met' ? 'on' : 'miss'; });
+      if (curWs >= cf) list.push(weekStatus(ind, curWs) === 'met' ? 'on' : '');
       list = list.slice(-5);
       var metN = list.filter(function (r) { return r === 'on'; }).length;
       var ready = metN >= 4;
       var pips = '';
       for (var p = 0; p < 5; p++) pips += '<span class="pip ' + (list[p] || '') + '"></span>';
+      var ct = cf > curWs ? 'Starts ' + fmtShort(cf) : ready ? 'Reached' : metN + ' of 4';
+      var act = '';
+      var pending = moveLog().filter(function (ev) { return ev.type === 'up' && ev.id === ind.id && ev.ws > curWs; })[0];
+      if (pending) {
+        act = '<span class="note">Moves to maintenance on ' + esc(fmtShort(pending.ws)) + '.</span>';
+      } else if (ready && F.ids.indexOf(ind.id) >= 0) {
+        act = F.queue.length
+          ? '<button class="btn small" data-act="up" data-k="' + ind.id + '">Move to maintenance</button><span class="note">Next in: ' + esc(F.queue[0].title) + '</span>'
+          : '<span class="note">Reached. The next habit is not in the app yet: bring it up at the Sunday review.</span>';
+      }
       html += '<div class="prog" style="--c:' + colorOf(ind.id) + '"><span>' + esc(ind.short) + '</span><span class="pips" aria-hidden="true">' + pips + '</span>'
-        + '<span class="ct' + (ready ? ' ready' : '') + '">' + (ready ? 'Reached' : metN + ' of 4') + '</span></div>';
+        + '<span class="ct' + (ready && cf <= curWs ? ' ready' : '') + '">' + esc(ct) + '</span>'
+        + (act ? '<div class="act">' + act + '</div>' : '') + '</div>';
     });
+    var lm = lastMove();
+    if (lm && lm.ws >= curWs && H[lm.id]) {
+      html += '<div class="toggles"><button class="btn small" data-act="undo">Undo last move: ' + esc(H[lm.id].title) + (lm.type === 'up' ? ' to maintenance' : ' back to focus') + '</button></div>';
+    }
     html += '</section>';
 
-    /* maintenance */
+    /* maintenance: graduated habits keep their own target, supplements 6 of 7 */
+    html += '<section class="card" style="margin-top:12px"><h2>Maintenance</h2><p class="note">Habits keep their own target; water and supplements are ' + MAINT_TARGET + ' of 7 days. Two weeks in a row below target sends a habit back to focus, in place of the newest focus habit.</p>'
+      + gridRows(L.maint.concat(MAINT), keyOf, function (m, d) { return m.done(d); });
+    L.maint.forEach(function (h) {
+      var c = weekCount(h, ws), t = h.target;
+      var st = statusOf(c, t, ws);
+      var two = cw.filter(function (w) { return w >= L.since[h.id]; }).slice(-2);
+      var back = two.length === 2 && two.every(function (w) { return weekCount(h, w) < t; });
+      html += '<div class="hrow" style="--c:' + colorOf(h.id) + '"><span class="nm"><i></i>' + esc(h.title) + ' <span class="note">' + c + ' of ' + t + '</span></span><span class="wkdots">'
+        + '<span class="statuschip ' + st + '">' + STATUS_LABEL[st] + '</span></span>';
+      h.stats(ws).forEach(function (line) { html += '<span class="stat">' + esc(line) + '</span>'; });
+      if (back && ws === curWs && F.maint.indexOf(h) >= 0) {
+        var nw = H[newestOf(F.ids, F.since)];
+        html += '<span class="stat"><span class="note">Below target two weeks in a row.</span> <button class="btn small" data-act="back" data-k="' + h.id + '">Back to focus</button> <span class="note">' + (nw ? esc(nw.title) + ' would go back to the queue.' : '') + '</span></span>';
+      }
+      html += '</div>';
+    });
     var lastTwo = cw.slice(-2);
-    html += '<section class="card" style="margin-top:12px"><h2>Maintenance</h2><p class="note">Target: ' + MAINT_TARGET + ' of 7 days each. Two weeks in a row below target sends a habit back to focus.</p>'
-      + gridRows(MAINT, function () { return 'maint'; }, function (m, d) { return m.done(d); });
     MAINT.forEach(function (m) {
       var c = weekDates(ws).filter(function (x) { return m.done(state.days[x]); }).length;
       var st = statusOf(c, MAINT_TARGET, ws);
@@ -820,7 +1018,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     html += '</section>';
 
     /* a kind summary */
-    var metNow = INDS.filter(function (i) { return weekCount(i, ws) >= targetFor(i, ws); }).map(function (i) { return i.title; });
+    var metNow = L.focus.filter(function (i) { return weekCount(i, ws) >= targetFor(i, ws); }).map(function (i) { return i.title; });
     html += '<div class="kind" style="margin-top:12px">' + esc(metNow.length
       ? 'Met this week: ' + metNow.join(', ') + '. The rest is still in progress. Consistency takes time.'
       : 'Nothing met yet this week, and that is fine. Every day you log counts.') + '</div>';
@@ -842,6 +1040,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
       + settingField('sWake', 'Wake-up target', 'wake', s.wake, 'time')
       + settingField('sTongue', 'Tongue posture, success score', 'tongueT', s.tongueT, 'number', 'numeric')
       + settingField('sWater', 'Water target (liters)', 'waterT', s.waterT, 'number', 'decimal')
+      + settingField('sScreen', 'Screen time target (hours a day; blank = no target yet)', 'screenT', s.screenT === null ? '' : s.screenT, 'number', 'decimal')
       + '</div></section>';
 
     var lb = state.meta.lastBackup;
@@ -890,11 +1089,16 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     var ws = selWeek, dates = weekDates(ws);
     var lines = [];
     lines.push('Focus week: ' + fmtShort(ws) + ' to ' + fmtShort(addDays(ws, 6)) + (ws === EXAM_WEEK ? ' (exam week, reduced targets)' : ''));
-    INDS.forEach(function (ind) {
+    var L = lineupAt(ws);
+    L.focus.forEach(function (ind) {
       lines.push('- ' + ind.title + ': ' + weekCount(ind, ws) + ' of ' + targetFor(ind, ws) + ' days (' + STATUS_LABEL[weekStatus(ind, ws)] + ')');
       ind.stats(ws).forEach(function (l) { lines.push('    ' + l); });
     });
-    lines.push('Maintenance (target ' + MAINT_TARGET + ' of 7):');
+    L.maint.forEach(function (h) {
+      lines.push('- ' + h.title + ' (maintenance): ' + weekCount(h, ws) + ' of ' + h.target + ' days (' + STATUS_LABEL[statusOf(weekCount(h, ws), h.target, ws)] + ')');
+      h.stats(ws).forEach(function (l) { lines.push('    ' + l); });
+    });
+    lines.push('Water and supplements (target ' + MAINT_TARGET + ' of 7):');
     MAINT.forEach(function (m) {
       var c = dates.filter(function (x) { return m.done(state.days[x]); }).length;
       var extra = m.stats ? m.stats(ws) : '';
@@ -1004,6 +1208,27 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     else if (act === 'copy-report') { copyText(reportText(), false); }
     else if (act === 'copy-backup') { copyText(backupText(), true); }
     else if (act === 'restore') { restore(); }
+    else if (act === 'det') { var dk = b.getAttribute('data-k'); openDet[dk] = !openDet[dk]; render(); }
+    else if (act === 'fixbed') { setField('days', selDate, 'bedTime', b.getAttribute('data-v')); }
+    else if (act === 'up') {
+      var uh = H[b.getAttribute('data-k')], FQ = lineupAt(FAR).queue;
+      if (!uh || !FQ.length) return;
+      var when = parse(todayStr()).getDay() === 0 ? 'starting Monday' : 'starting this week';
+      if (window.confirm('Move ' + uh.title + ' to maintenance? ' + FQ[0].title + ' takes its place in your five, ' + when + '.')) addMove('up', uh.id);
+    }
+    else if (act === 'back') {
+      var bh = H[b.getAttribute('data-k')], FB = lineupAt(FAR);
+      if (!bh) return;
+      var nw = H[newestOf(FB.ids, FB.since)];
+      if (window.confirm('Bring ' + bh.title + ' back to focus?' + (FB.ids.length >= 5 && nw ? ' ' + nw.title + ', your newest focus habit, goes back to the top of the queue.' : ''))) addMove('back', bh.id);
+    }
+    else if (act === 'undo') {
+      var lm = lastMove();
+      if (lm && window.confirm('Undo the last move?')) {
+        setSetting('moves', state.settings.moves.filter(function (ev) { return ev !== lm; }));
+        render();
+      }
+    }
   });
   document.getElementById('banner').addEventListener('click', function (e) {
     var b = e.target.closest('[data-act="goweek"]');
@@ -1018,6 +1243,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     if (setting) {
       var sv = type === 'time' ? (t.value || null) : num(t.value);
       if (sv !== null) { setSetting(setting, sv); dirty = true; }
+      else if (setting === 'screenT' && t.value === '') { setSetting('screenT', null); dirty = true; }
       return;
     }
     var f = t.getAttribute('data-field');
