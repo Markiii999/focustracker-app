@@ -27,7 +27,7 @@
   --warn-soft: #FBEADB;
   --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   /* one color per habit; white text sits on these */
-  --c-move: #C2531B; --c-skin: #B5346A; --c-sleep: #4F52B8; --c-oral: #127A88; --c-tongue: #2F7D41; --c-maint: #7A6E61; --c-dumb: #7B4BB0; --c-screen: #8F5A0A;
+  --c-move: #C2531B; --c-skin: #B5346A; --c-sleep: #4F52B8; --c-oral: #127A88; --c-tongue: #2F7D41; --c-maint: #7A6E61; --c-dumb: #7B4BB0; --c-screen: #8F5A0A; --c-lens: #1C67A8; --c-room: #66701A;
   --c-ink: #FFFFFF;
   --empty: #E4EBE8;
 }
@@ -43,7 +43,7 @@
     --accent-soft: #19322B;
     --warn: #F0A260;
     --warn-soft: #3A2B1C;
-    --c-move: #FF9A5C; --c-skin: #F27AA6; --c-sleep: #9A9DF5; --c-oral: #4CCAD8; --c-tongue: #6CCB80; --c-maint: #BFB4A4; --c-dumb: #C39BF0; --c-screen: #F0B35C;
+    --c-move: #FF9A5C; --c-skin: #F27AA6; --c-sleep: #9A9DF5; --c-oral: #4CCAD8; --c-tongue: #6CCB80; --c-maint: #BFB4A4; --c-dumb: #C39BF0; --c-screen: #F0B35C; --c-lens: #7DB8F0; --c-room: #C9D46A;
     --c-ink: #10130F;
     --empty: #24312D;
   }
@@ -201,6 +201,14 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
 .det { display: flex; flex-direction: column; gap: 10px; padding-left: 10px; border-left: 2px solid var(--line); }
 .warnline { background: var(--warn-soft); color: var(--warn); border-radius: 12px; padding: 10px 12px; font-size: 0.875rem; display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 .prog .act { grid-column: 1 / -1; display: flex; gap: 8px; flex-wrap: wrap; }
+.rscore { grid-template-columns: repeat(5, 1fr); }
+.vh { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+.photo { display: grid; gap: 8px; }
+.photo img { width: 100%; max-height: 240px; object-fit: cover; border-radius: 12px; background: var(--empty); }
+.photo label.btn { cursor: pointer; display: inline-flex; align-items: center; }
+.thumbs { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 6px; }
+.thumbs .th { aspect-ratio: 3 / 4; border-radius: 6px; border: 0; padding: 0; overflow: hidden; background: var(--empty); color: var(--muted); font-size: 0.6875rem; display: flex; align-items: center; justify-content: center; }
+.thumbs .th img { width: 100%; height: 100%; object-fit: cover; display: block; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 </head>
@@ -449,12 +457,23 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     if (h === null && m === null) return null;
     return (h || 0) * 60 + (m || 0);
   }
+  /* from Dec 28: one tick, "stayed under the 1 h App Limit yesterday" (screenOk).
+     Older days with a total typed in still count the old way. */
   function screenDone(d) {
+    if (!d) return false;
+    if (d.screenOk === true || d.screenOk === false) return d.screenOk;
     var v = screenMin(d);
     if (v === null) return false;
     var t = S().screenT;
     return t === null ? true : v <= t * 60;
   }
+
+  /* contact lenses: a day counts if you wore them */
+  function lensDone(d) { return !!(d && d.lens); }
+
+  /* room: a score of 4 or 5 plus a photo */
+  function roomScore(d) { return d ? num(d.roomScore) : null; }
+  function roomDone(d) { var s = roomScore(d); return s !== null && s >= 4 && !!d.roomPhoto; }
 
   /* New routine (Dec 9): azelaic acid moved to the morning, foaming cleanser and
      "didn't go outside" dropped. Older entries with those fields still count. */
@@ -645,23 +664,68 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
         return ['Sessions this week: ' + n];
       } },
     { id: 'screen', title: 'Screen time', short: 'Screen', target: 6, exam: 6, done: screenDone,
-      line: function () {
-        var t = S().screenT;
-        return t === null ? 'Enter yesterday\'s total on 6 of 7 days. No target yet.' : 'Yesterday at or under ' + dur(t * 60) + ', on 6 of 7 days';
-      },
+      line: function () { return 'Under the 1 h App Limit, on 6 of 7 days'; },
       head: function () { return this.line(); },
       inner: function (d) {
         var y = addDays(selDate, -1);
-        return '<div class="sub">Yesterday, ' + esc(weekdayName(y) + ' ' + fmtShort(y)) + '</div><div class="row2">'
-          + numField('screenYh', 'Hours', 'screenYh', d.screenYh, 'numeric', '1', 'days', selDate, '')
-          + numField('screenYm', 'Minutes', 'screenYm', d.screenYm, 'numeric', '1', 'days', selDate, '') + '</div>'
-          + '<p class="note">From Settings, Screen Time on your iPhone. The day counts once the number is in.</p>';
+        var m = screenMin(d);
+        return '<div class="sub">Yesterday, ' + esc(weekdayName(y) + ' ' + fmtShort(y)) + '</div>'
+          + '<div class="chips">' + chipBtn('screenOk', 'Stayed under the 1 h limit', d.screenOk === true) + '</div>'
+          + '<p class="note">The limit covers Games and your social and video apps. If you tapped "Ignore Limit" and kept going, leave it unticked.</p>'
+          + (m !== null ? '<p class="note">Earlier entry: total screen time ' + esc(dur(m)) + '.</p>' : '');
       },
       stats: function (ws) {
+        var ok = daysOf(ws).filter(function (x) { return x.d && x.d.screenOk === true; }).length;
         var v = vals(ws, function (d) { return screenMin(d); });
         var out = [];
-        if (v.length) out.push('Average ' + dur(avg(v)) + ' a day, ' + dayWord(v.length) + ' entered');
-        if (S().screenT === null) out.push('No target yet. Pick one at the Sunday review from your average.');
+        if (ok) out.push('Under the limit ' + dayWord(ok));
+        if (v.length) out.push('Total screen time (old way): average ' + dur(avg(v)) + ' a day, ' + dayWord(v.length) + ' entered');
+        return out;
+      } },
+    { id: 'lens', title: 'Contact lenses', short: 'Lenses', target: 5, exam: 5, ramp: true, done: lensDone,
+      line: function () { return 'Wear them on ' + lensTarget(weekStart(selDate)) + ' days this week'; },
+      head: function () { return this.line() + '. The target goes up by 1 each week, up to 5.'; },
+      inner: function (d) { return '<div class="chips">' + chipBtn('lens', 'Wore my contact lenses today', d.lens) + '</div>'; },
+      stats: function (ws) {
+        var n = daysOf(ws).filter(function (x) { return lensDone(x.d); }).length;
+        return ['Worn ' + dayWord(n) + '. Target this week: ' + targetFor(H.lens, ws)];
+      } },
+    { id: 'room', title: 'Room tidiness', short: 'Room', target: 5, exam: 5, done: roomDone,
+      line: function () { return 'Score 4 or 5 plus a photo, on 5 of 7 days'; },
+      head: function (d) { return selDate === todayStr() && !d.roomPhoto ? 'No photo yet today. A score of 4 or 5 plus a photo counts.' : this.line(); },
+      inner: function (d) {
+        var sc = roomScore(d), btns = '';
+        for (var i = 1; i <= 5; i++) {
+          btns += '<button class="score" aria-pressed="' + (sc === i) + '" data-act="rscore" data-v="' + i + '" aria-label="Room score ' + i + '">' + i + '</button>';
+        }
+        var cam = '<input class="vh" type="file" accept="image/*" capture="environment" data-act="photo-in">';
+        var photo = d.roomPhoto
+          ? '<img data-photo="' + esc(selDate) + '" alt="Room photo, ' + esc(fmtShort(selDate)) + '">'
+            + '<div class="chips"><label class="btn small">Retake' + cam + '</label>'
+            + '<button class="btn small" data-act="photo-save">Save to Photos</button>'
+            + '<button class="btn small" data-act="photo-del">Remove</button></div>'
+          : '<div class="warnline"><span>' + (selDate === todayStr() ? 'No photo yet today.' : 'No photo for this day.') + '</span>'
+            + '<label class="btn small">Take photo' + cam + '</label></div>';
+        return '<div class="scorerow rscore">' + btns + '</div>'
+          + '<p class="note">5: floor, desk and bed clear, clothes put away. 4: one small pile. 3: a few things out. 2: clutter on the desk and floor. 1: messy everywhere.</p>'
+          + '<div class="photo">' + photo + '</div>'
+          + '<p class="note">Photos stay in this app on this phone and are not in the text backup. Save the ones you want to keep.</p>';
+      },
+      extra: function (ws) {
+        var h = '<div class="thumbs">';
+        weekDates(ws).forEach(function (ds, i) {
+          var dd = state.days[ds];
+          h += '<button class="th" data-act="goday" data-d="' + ds + '" aria-label="' + esc(weekdayName(ds) + ' ' + fmtShort(ds)) + '">'
+            + (dd && dd.roomPhoto ? '<img data-photo="' + ds + '" alt="">' : DAYS_SHORT[i]) + '</button>';
+        });
+        return h + '</div>';
+      },
+      stats: function (ws) {
+        var v = vals(ws, function (d) { return roomScore(d); });
+        var ph = daysOf(ws).filter(function (x) { return x.d && x.d.roomPhoto; }).length;
+        var out = [];
+        if (v.length) out.push('Average score ' + round1(avg(v)) + ' out of 5, ' + dayWord(v.length) + ' scored');
+        out.push('Photos ' + dayWord(ph));
         return out;
       } }
   ];
@@ -672,7 +736,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
   /* Starting five and the queue. Moves are saved in settings.moves as
      { type: 'up' (to maintenance) or 'back' (to focus), id, ws (week it starts), warm, made }. */
   var START_FOCUS = ['move', 'skin', 'sleep', 'oral', 'tongue'];
-  var START_QUEUE = ['screen', 'dumb'];
+  var START_QUEUE = ['screen', 'dumb', 'lens', 'room'];
   var FAR = '9999-12-31';
   function moveLog() {
     var m = state.settings && state.settings.moves;
@@ -742,7 +806,18 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     { id: 'magnesium', title: 'Magnesium', done: function (d) { return !!(d && d.magnesium); } }
   ];
 
-  function targetFor(ind, ws) { return ws === EXAM_WEEK ? ind.exam : ind.target; }
+  function targetFor(ind, ws) { if (ind.ramp) return lensTarget(ws); return ws === EXAM_WEEK ? ind.exam : ind.target; }
+  /* contact lenses: 2 days a week to start, then 1 more each week, up to 5.
+     The ramp starts the first week that counts (after a warm-up week, if any). */
+  function lensTarget(ws) {
+    var L = lineupAt(ws);
+    if (L.ids.indexOf('lens') < 0) return 5;
+    var cf = countFrom(L, 'lens');
+    var k = ws < cf ? 0 : Math.round(daysBetween(parse(cf), parse(ws)) / 7);
+    return Math.min(2 + k, 5);
+  }
+  /* first week a ramped habit is at its full target; only those weeks count toward reached */
+  function fullFrom(L, ind) { var cf = countFrom(L, ind.id); return ind.ramp ? addDays(cf, 7 * (ind.target - 2)) : cf; }
   function weekCount(ind, ws) {
     return weekDates(ws).filter(function (x) { return ind.done(state.days[x]); }).length;
   }
@@ -794,6 +869,8 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     sleep: '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
     oral: '<path d="M7 4c-2 0-3 2-3 4 0 3 1 4 1.5 7S7 21 8.5 21s1.5-4 3.5-4 2 4 3.5 4 2.5-3 3-6S20 11 20 8c0-2-1-4-3-4-2 0-3 1-5 1S9 4 7 4z"/>',
     tongue: '<circle cx="12" cy="12" r="9"/><path d="M8 14c1.2 1.5 2.5 2 4 2s2.8-.5 4-2M9 9.5h.01M15 9.5h.01"/>',
+    lens: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    room: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
     maint: '<path d="M10 3h4M12 3v3M8 6h8l1 4v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9z"/>'
   };
   function icon(key) { return '<span class="ico">' + SVG_OPEN + ICONS[key] + '</svg></span>'; }
@@ -948,6 +1025,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
       html += '<div class="hrow" style="--c:' + colorOf(ind.id) + '"><span class="nm"><i></i>' + esc(ind.title) + ' <span class="note">' + c + ' of ' + t + '</span></span>'
         + '<span class="statuschip ' + st + '">' + STATUS_LABEL[st] + '</span>';
       ind.stats(ws).forEach(function (line) { html += '<span class="stat">' + esc(line) + '</span>'; });
+      if (ind.extra) html += ind.extra(ws);
       html += '</div>';
     });
     html += '</section>';
@@ -957,7 +1035,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     html += '<section class="card" style="margin-top:12px"><h2>Toward "reached"</h2>'
       + '<p class="note">A habit is reached when its target is met in 4 of the last 5 weeks. Filled = met. A missed week is shaded, never a reset. At the Sunday review, move a reached habit to maintenance; the next one in the queue takes its place.</p>';
     Lnow.focus.forEach(function (ind) {
-      var cf = countFrom(Lnow, ind.id);
+      var cf = fullFrom(Lnow, ind);
       var list = cw.filter(function (w) { return w >= cf; }).map(function (w) { return weekStatus(ind, w) === 'met' ? 'on' : 'miss'; });
       if (curWs >= cf) list.push(weekStatus(ind, curWs) === 'met' ? 'on' : '');
       list = list.slice(-5);
@@ -965,7 +1043,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
       var ready = metN >= 4;
       var pips = '';
       for (var p = 0; p < 5; p++) pips += '<span class="pip ' + (list[p] || '') + '"></span>';
-      var ct = cf > curWs ? 'Starts ' + fmtShort(cf) : ready ? 'Reached' : metN + ' of 4';
+      var ct = cf > curWs ? (ind.ramp && countFrom(Lnow, ind.id) <= curWs ? 'Counts from ' : 'Starts ') + fmtShort(cf) : ready ? 'Reached' : metN + ' of 4';
       var act = '';
       var pending = moveLog().filter(function (ev) { return ev.type === 'up' && ev.id === ind.id && ev.ws > curWs; })[0];
       if (pending) {
@@ -996,6 +1074,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
       html += '<div class="hrow" style="--c:' + colorOf(h.id) + '"><span class="nm"><i></i>' + esc(h.title) + ' <span class="note">' + c + ' of ' + t + '</span></span><span class="wkdots">'
         + '<span class="statuschip ' + st + '">' + STATUS_LABEL[st] + '</span></span>';
       h.stats(ws).forEach(function (line) { html += '<span class="stat">' + esc(line) + '</span>'; });
+      if (h.extra) html += h.extra(ws);
       if (back && ws === curWs && F.maint.indexOf(h) >= 0) {
         var nw = H[newestOf(F.ids, F.since)];
         html += '<span class="stat"><span class="note">Below target two weeks in a row.</span> <button class="btn small" data-act="back" data-k="' + h.id + '">Back to focus</button> <span class="note">' + (nw ? esc(nw.title) + ' would go back to the queue.' : '') + '</span></span>';
@@ -1040,7 +1119,6 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
       + settingField('sWake', 'Wake-up target', 'wake', s.wake, 'time')
       + settingField('sTongue', 'Tongue posture, success score', 'tongueT', s.tongueT, 'number', 'numeric')
       + settingField('sWater', 'Water target (liters)', 'waterT', s.waterT, 'number', 'decimal')
-      + settingField('sScreen', 'Screen time target (hours a day; blank = no target yet)', 'screenT', s.screenT === null ? '' : s.screenT, 'number', 'decimal')
       + '</div></section>';
 
     var lb = state.meta.lastBackup;
@@ -1072,6 +1150,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     var main = document.getElementById('main');
     if (!main) return;
     main.innerHTML = view === 'week' ? weekHTML() : todayHTML();
+    fillPhotos();
     var tt = document.getElementById('tab-today'), tw = document.getElementById('tab-week');
     if (view === 'week') { tw.setAttribute('aria-current', 'page'); tt.removeAttribute('aria-current'); }
     else { tt.setAttribute('aria-current', 'page'); tw.removeAttribute('aria-current'); }
@@ -1162,8 +1241,83 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
     render();
   }
 
+  /* ---------- room photos ---------- */
+  /* Photos are kept in IndexedDB on this phone (too big for localStorage and the text backup).
+     The day only records roomPhoto: true, so the backup still shows a photo was taken. */
+  var idbP = null, photoCache = {}, photoUrls = [];
+  function idb() {
+    if (!idbP) {
+      idbP = new Promise(function (res, rej) {
+        var r = indexedDB.open('focus-photos', 1);
+        r.onupgradeneeded = function () { r.result.createObjectStore('room'); };
+        r.onsuccess = function () { res(r.result); };
+        r.onerror = function () { rej(r.error); };
+      });
+    }
+    return idbP;
+  }
+  function idbReq(mode, fn) {
+    return idb().then(function (db) {
+      return new Promise(function (res, rej) {
+        var tx = db.transaction('room', mode), q = fn(tx.objectStore('room'));
+        tx.oncomplete = function () { res(q.result); };
+        tx.onerror = function () { rej(tx.error); };
+      });
+    });
+  }
+  function photoGet(k) { return photoCache[k] ? Promise.resolve(photoCache[k]) : idbReq('readonly', function (s) { return s.get(k); }).then(function (b) { if (b) photoCache[k] = b; return b; }); }
+  function photoPut(k, blob) { photoCache[k] = blob; return idbReq('readwrite', function (s) { return s.put(blob, k); }); }
+  function photoDel(k) { delete photoCache[k]; return idbReq('readwrite', function (s) { return s.delete(k); }); }
+  /* shrink to at most 1280 px on the long side, as a JPEG */
+  function shrink(file) {
+    return new Promise(function (res, rej) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var max = 1280, w = img.naturalWidth, h = img.naturalHeight, f = Math.min(1, max / Math.max(w, h));
+        var c = document.createElement('canvas');
+        c.width = Math.round(w * f); c.height = Math.round(h * f);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) { b ? res(b) : rej(new Error('no image')); }, 'image/jpeg', 0.75);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('bad image')); };
+      img.src = url;
+    });
+  }
+  function fillPhotos() {
+    photoUrls.forEach(function (u) { URL.revokeObjectURL(u); });
+    photoUrls = [];
+    var imgs = document.querySelectorAll('img[data-photo]');
+    Array.prototype.forEach.call(imgs, function (img) {
+      photoGet(img.getAttribute('data-photo')).then(function (b) {
+        if (!b) { img.alt = 'Photo not on this phone'; return; }
+        var u = URL.createObjectURL(b); photoUrls.push(u); img.src = u;
+      }).catch(function () { /* no storage: leave the empty frame */ });
+    });
+  }
+  function savePhoto(k) {
+    var b = photoCache[k];
+    if (!b) return;
+    var file = new File([b], 'room-' + k + '.jpg', { type: 'image/jpeg' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file] }).catch(function () { /* closed the share sheet */ });
+    } else {
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(b); a.download = file.name;
+      document.body.appendChild(a); a.click(); a.remove();
+    }
+  }
+
   /* ---------- events ---------- */
   var main = document.getElementById('main');
+  main.addEventListener('change', function (e) {
+    var t = e.target;
+    if (!t || t.getAttribute('data-act') !== 'photo-in' || !t.files || !t.files[0]) return;
+    var k = selDate;
+    shrink(t.files[0]).then(function (b) { return photoPut(k, b); }).then(function () {
+      setField('days', k, 'roomPhoto', true);
+    }).catch(function () { window.alert('The photo could not be saved on this phone.'); });
+  });
   main.addEventListener('click', function (e) {
     var b = e.target.closest('[data-act]');
     if (!b) return;
@@ -1194,6 +1348,17 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 0.875r
       var sv = Number(b.getAttribute('data-v'));
       cur = state.days[selDate] || {};
       setField('days', selDate, 'tongueScore', num(cur.tongueScore) === sv ? null : sv);
+    } else if (act === 'rscore') {
+      var rv = Number(b.getAttribute('data-v'));
+      cur = state.days[selDate] || {};
+      setField('days', selDate, 'roomScore', num(cur.roomScore) === rv ? null : rv);
+    } else if (act === 'photo-save') { savePhoto(selDate); }
+    else if (act === 'photo-del') {
+      var pk = selDate;
+      if (window.confirm('Remove the room photo for ' + fmtShort(pk) + '? It cannot be brought back unless you saved it to Photos.')) {
+        photoDel(pk).catch(function () {});
+        setField('days', pk, 'roomPhoto', false);
+      }
     } else if (act === 'wtoggle') {
       var k2 = b.getAttribute('data-k');
       var w = state.weeks[selWeek] || {};
